@@ -718,7 +718,7 @@ $('tts-form').onsubmit=async event=>{
   ttsStatus.textContent='Preparing the voice model…';
   try {
     ttsWorker ??= new Worker('tts-worker.js',{type:'module'});
-    const {samples,sampleRate} = await new Promise((resolve,reject)=>{
+    const {samples,sampleRate,blocked} = await new Promise((resolve,reject)=>{
       ttsWorker.onmessage=({data})=>{
         if (data.status) ttsStatus.textContent=data.status;
         else if (data.error) reject(Error(data.error));
@@ -728,6 +728,11 @@ $('tts-form').onsubmit=async event=>{
       request.signal.addEventListener('abort',()=>reject(Error('Cancelled')),{once:true});
       ttsWorker.postMessage({text:value,voice});
     });
+    if (request.signal.aborted) return;
+    if (blocked) {
+      ttsStatus.textContent='Speech was blocked. Remove swear words or offensive language from the text and try again.';
+      return;
+    }
     const blob=await encodeMP3([samples],96,sampleRate);
     if (request.signal.aborted) return;
     const date=new Intl.DateTimeFormat('sv-SE').format(new Date());

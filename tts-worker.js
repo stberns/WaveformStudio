@@ -9,6 +9,21 @@ const narratorSpeed = {
   bm_george: 1.09,
 };
 
+const titleExpansions = {Dr:'Doctor', Mr:'Mister', Mrs:'Missus', Ms:'Ms', Prof:'Professor', Rev:'Reverend'};
+const censoredWords = /(?<![\p{L}\p{N}])(?:fucks?|fucked|fucking|fuckers?|motherfuck(?:er|ers|ing)?|shits?|shitty|bullshit|bitch(?:es|ing)?|asshole(?:s)?|arsehole(?:s)?|cunts?|twats?|bollocks|piss(?:ed|ing|es)?|damn(?:ed|it)?|arse|shat|wank(?:er|ers|ing)?|dick(?:head(?:s)?|s)?|pricks?|bastards?|sluts?|whores?|nigg(?:er|ers|a|as)|fagg?ots?|trann(?:y|ies)|retard(?:s|ed)?|paki(?:s)?|chinks?|spics?|kikes?)(?![\p{L}\p{N}])/iu;
+
+function prepareSpeechText(text) {
+  return text.replace(/\b(Dr|Mr|Mrs|Ms|Prof|Rev)\.(?=\s+\p{Lu})/gu,(_,title)=>titleExpansions[title]);
+}
+
+function protectSpeechPeaks(samples) {
+  let peak=0;
+  for (const sample of samples) peak=Math.max(peak,Math.abs(sample));
+  if (peak<=.9) return;
+  const gain=.9/peak;
+  for (let i=0;i<samples.length;i++) samples[i]*=gain;
+}
+
 function narrationPhrases(text, radio) {
   const segmenter = new Intl.Segmenter('en-GB', {granularity:'sentence'});
   const phrases = [];
@@ -48,6 +63,31 @@ function trimPhrase(audio, sampleRate) {
   return trimmed;
 }
 
+function removeTakesTail(audio, rate) {
+  const frameSize = Math.round(rate*.01);
+  const start = Math.max(0,audio.length-Math.round(rate*1.2));
+  const frames = [];
+  for (let end=audio.length;end-frameSize>=start;end-=frameSize) {
+    let energy=0, difference=0;
+    for (let i=end-frameSize;i<end;i++) {
+      energy += audio[i]*audio[i];
+      if (i>0) difference += (audio[i]-audio[i-1])**2;
+    }
+    frames.unshift({end,rms:Math.sqrt(energy/frameSize),noise:difference/Math.max(energy,1e-9)});
+  }
+  const last = frames.findLastIndex(frame=>frame.rms>.009);
+  for(let i=last-1;i>=Math.max(2,last-24);i--) {
+    const noisy = frame=>frame.rms>.009 && frame.noise>.75;
+    if (!frames.slice(i-2,i+1).every(noisy)) continue;
+    const tail=frames.slice(i+1,last+1);
+    const voiced=tail.filter(frame=>frame.rms>.018 && frame.noise<.25);
+    if (voiced.length>=3 && tail.filter(noisy).length<3) {
+      return audio.subarray(0,Math.min(audio.length,frames[i].end+frameSize));
+    }
+  }
+  return audio;
+}
+
 function finishRadioVoice(samples, sampleRate) {
   const lowCut = 1 - Math.exp(-2*Math.PI*75/sampleRate);
   const presenceCut = 1 - Math.exp(-2*Math.PI*2600/sampleRate);
@@ -73,6 +113,10 @@ function finishRadioVoice(samples, sampleRate) {
 }
 
 self.onmessage = async ({data: {text, voice}}) => {
+  if (censoredWords.test(text.normalize('NFKC'))) {
+    self.postMessage({blocked:true});
+    return;
+  }
   try {
     if (!model) {
       self.postMessage({status:'Downloading the voice model…'});
@@ -84,14 +128,16 @@ self.onmessage = async ({data: {text, voice}}) => {
     self.postMessage({status:'Generating narration…'});
     const speed = narratorSpeed[voice];
     const radio = voice === 'bm_george';
-    const phrases = narrationPhrases(text,radio);
+    const phrases = narrationPhrases(prepareSpeechText(text),radio);
     const chunks = [];
     let length = 0;
     let sampleRate;
     for (const [i, phrase] of phrases.entries()) {
       const {audio, sampling_rate} = await model.generate(phrase.text, {voice, speed});
       sampleRate = sampling_rate;
-      const samples = trimPhrase(audio,sampleRate);
+      const femaleTakesQuestion = (voice==='bf_emma' || voice==='bf_isabella') && /\btakes\?["”')\]]*$/i.test(phrase.text);
+      const clean = femaleTakesQuestion ? removeTakesTail(audio,sampleRate) : audio;
+      const samples = trimPhrase(clean,sampleRate);
       const gap = i < phrases.length-1 ? Math.round(phrase.pause*sampleRate) : 0;
       chunks.push({samples, offset:length});
       length += samples.length + gap;
@@ -100,6 +146,7 @@ self.onmessage = async ({data: {text, voice}}) => {
     const samples = new Float32Array(length);
     for (const chunk of chunks) samples.set(chunk.samples,chunk.offset);
     if (radio) finishRadioVoice(samples,sampleRate);
+    protectSpeechPeaks(samples);
     self.postMessage({samples,sampleRate},[samples.buffer]);
   } catch (error) {
     self.postMessage({error:error.message});

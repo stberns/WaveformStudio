@@ -73,9 +73,13 @@
       </button>
     </div>
     <div id="tts-pace-panel" hidden>
-      <label for="tts-pace">Preview pace <output id="tts-pace-value" for="tts-pace">Normal</output></label>
-      <input id="tts-pace" type="range" min="-1" max="1" step="1" value="0" aria-valuetext="Normal">
-      <div class="tts-pace-labels" aria-hidden="true"><span>Slower</span><span>Normal</span><span>Faster</span></div>
+      <label for="tts-pace">Preview pace</label>
+      <input id="tts-pace" type="range" min="100" max="200" step="20" value="100" list="tts-pace-stops" aria-valuetext="Normal">
+      <datalist id="tts-pace-stops">
+        <option value="100"></option><option value="120"></option><option value="140"></option>
+        <option value="160"></option><option value="180"></option><option value="200"></option>
+      </datalist>
+      <div class="tts-pace-labels" aria-hidden="true"><span>Normal</span><span>Faster</span></div>
     </div>
     <label for="tts-text">Text to read aloud</label>
     <textarea id="tts-text" rows="6" maxlength="1500" required placeholder="Type or paste your script"></textarea>

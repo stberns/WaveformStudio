@@ -616,12 +616,12 @@ function analysis() {
   const db=n=>n?(20*Math.log10(n)).toFixed(1):'−∞';
   details('Selection statistics',`Duration ${time((b-a)/rate)} · Peak ${db(peak)} dBFS · RMS ${db(Math.sqrt(sum/((b-a)*track.channels.length)))} dBFS`);
 }
-function encodeMP3(channels, bitrate, sampleRate = rate) {
+function encodeMP3(channels, bitrate, sampleRate = rate, pace = 1) {
   return new Promise((resolve,reject)=>{
     const worker=new Worker('mp3-worker.js');
     worker.onmessage=e=>{worker.terminate();e.data.error?reject(new Error(e.data.error)):resolve(e.data.blob);};
     worker.onerror=e=>{worker.terminate();reject(new Error(e.message));};
-    worker.postMessage({channels,rate:sampleRate,bitrate},channels.map(c=>c.buffer));
+    worker.postMessage({channels,rate:sampleRate,bitrate,pace},channels.map(c=>c.buffer));
   });
 }
 function download(blob,name) {
@@ -674,16 +674,21 @@ ttsPaceToggle.onclick=()=>showTtsPace(ttsPacePanel.hidden);
 const ttsPlayer = $('tts-player');
 ttsPlayer.preservesPitch=true;
 ttsPace.oninput=()=>{
-  const index=Number(ttsPace.value)+1;
-  const name=['Slower','Normal','Faster'][index];
-  $('tts-pace-value').textContent=name;
-  ttsPace.setAttribute('aria-valuetext',name);
-  ttsPlayer.playbackRate=[.95,1,1.05][index];
+  const pace=Number(ttsPace.value);
+  const step=(pace-100)/20+1;
+  ttsPace.setAttribute('aria-valuetext',pace===100?'Normal':pace===200?'Faster, step 6 of 6':`Step ${step} of 6`);
+  ttsPlayer.playbackRate=pace/100;
 };
 const ttsStatus = $('tts-status');
 const ttsGenerate = $('tts-generate');
 const ttsDownload = $('tts-download');
-let ttsWorker, speechBlob, speechUrl, speechFilename, speechRequest;
+let ttsWorker, speech, speechUrl, speechRequest, speechExporting=false;
+function generatedSpeechMatches() {
+  return speech?.text===ttsText.value.trim() && speech.voice===ttsVoice.value;
+}
+function updateGenerateButton() {
+  ttsGenerate.disabled=!!speechRequest || speechExporting || !ttsText.value.trim() || generatedSpeechMatches();
+}
 function clearSpeech() {
   ttsPlayer.pause();
   ttsPlayer.removeAttribute('src');
@@ -693,21 +698,48 @@ function clearSpeech() {
   ttsPaceToggle.disabled=true;
   ttsPaceToggle.title='Generate speech to adjust pace';
   if (speechUrl) URL.revokeObjectURL(speechUrl);
-  speechBlob=speechUrl=speechFilename=undefined;
+  speech=speechUrl=undefined;
   ttsDownload.disabled=true;
 }
-ttsText.oninput=()=>{ $('tts-count').textContent=`${ttsText.value.length} / ${ttsText.maxLength}`; };
+ttsText.oninput=()=>{
+  $('tts-count').textContent=`${ttsText.value.length} / ${ttsText.maxLength}`;
+  updateGenerateButton();
+};
+ttsVoice.onchange=updateGenerateButton;
+updateGenerateButton();
 $('tts-close').onclick=()=>ttsDialog.close();
 ttsDialog.addEventListener('close',()=>{
   showTtsPace(false);
   ttsPlayer.pause();
   speechRequest?.abort();
 });
-ttsDownload.onclick=()=>{ if (speechBlob) download(speechBlob,speechFilename); };
+ttsDownload.onclick=async()=>{
+  if (!speech || speechExporting) return;
+  const pace=Number(ttsPace.value)/100;
+  const {blob,samples,sampleRate,filename}=speech;
+  if (pace===1) {
+    download(blob,filename);
+    return;
+  }
+  speechExporting=true;
+  ttsDownload.disabled=true;
+  updateGenerateButton();
+  ttsStatus.textContent='Preparing MP3 at the selected pace…';
+  try {
+    download(await encodeMP3([samples.slice()],96,sampleRate,pace),filename);
+    ttsStatus.textContent='MP3 ready at the selected pace.';
+  } catch {
+    ttsStatus.textContent='Could not prepare the MP3. Try downloading again.';
+  } finally {
+    speechExporting=false;
+    ttsDownload.disabled=!speech;
+    updateGenerateButton();
+  }
+};
 $('tts-form').onsubmit=async event=>{
   event.preventDefault();
   const value=ttsText.value.trim();
-  if (!value || speechRequest) return;
+  if (!value || speechRequest || speechExporting || generatedSpeechMatches()) return;
   clearSpeech();
   const request = speechRequest = new AbortController();
   const voice = ttsVoice.value;
@@ -733,15 +765,14 @@ $('tts-form').onsubmit=async event=>{
       ttsStatus.textContent='Speech was blocked. Remove swear words or offensive language from the text and try again.';
       return;
     }
-    const blob=await encodeMP3([samples],96,sampleRate);
+    const blob=await encodeMP3([samples.slice()],96,sampleRate);
     if (request.signal.aborted) return;
     const date=new Intl.DateTimeFormat('sv-SE').format(new Date());
-    speechFilename=`TTS_${name}_${date}.mp3`;
-    speechBlob=blob;
+    speech={text:value,voice,blob,samples,sampleRate,filename:`TTS_${name}_${date}.mp3`};
     speechUrl=URL.createObjectURL(blob);
     ttsPlayer.src=speechUrl;
     ttsPlayer.hidden=false;
-    ttsPace.value=0;
+    ttsPace.value=100;
     ttsPace.oninput();
     ttsPaceToggle.disabled=false;
     ttsPaceToggle.title='Preview pace';
@@ -753,7 +784,7 @@ $('tts-form').onsubmit=async event=>{
     if (!request.signal.aborted) ttsStatus.textContent='Speech could not be generated. Check that the voice model download is allowed on this network, then try again.';
   } finally {
     speechRequest=undefined;
-    ttsGenerate.disabled=false;
+    updateGenerateButton();
     ttsVoice.disabled=false;
     ttsText.readOnly=false;
   }

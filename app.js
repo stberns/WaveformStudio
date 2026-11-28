@@ -616,12 +616,12 @@ function analysis() {
   const db=n=>n?(20*Math.log10(n)).toFixed(1):'−∞';
   details('Selection statistics',`Duration ${time((b-a)/rate)} · Peak ${db(peak)} dBFS · RMS ${db(Math.sqrt(sum/((b-a)*track.channels.length)))} dBFS`);
 }
-function encodeMP3(channels, bitrate) {
+function encodeMP3(channels, bitrate, sampleRate = rate) {
   return new Promise((resolve,reject)=>{
     const worker=new Worker('mp3-worker.js');
     worker.onmessage=e=>{worker.terminate();e.data.error?reject(new Error(e.data.error)):resolve(e.data.blob);};
     worker.onerror=e=>{worker.terminate();reject(new Error(e.message));};
-    worker.postMessage({channels,rate,bitrate},channels.map(c=>c.buffer));
+    worker.postMessage({channels,rate:sampleRate,bitrate},channels.map(c=>c.buffer));
   });
 }
 function download(blob,name) {
@@ -639,6 +639,120 @@ function saveProject() {
   download(new Blob([header.buffer,meta,...tracks.flatMap(track=>track.channels)]),fileStem(projectName)+'.waveproject');
   status('Downloaded editable project');
 }
+const newProjectDialog = $('new-project-dialog');
+async function newProject() {
+  if (recording || exporting) return status('Finish the current recording or export first');
+  if (tracks.length) {
+    newProjectDialog.returnValue = 'cancel';
+    const choice = new Promise(resolve=>newProjectDialog.addEventListener('close',
+      ()=>resolve(newProjectDialog.returnValue),{once:true}));
+    newProjectDialog.showModal();
+    const result = await choice;
+    if (result !== 'save' && result !== 'discard') return;
+    if (result === 'save') saveProject();
+  }
+  stop();
+  tracks=[]; active=null; selection=[0,0]; cursor=0; zoom=1; origin=0;
+  undo=[]; redo=[]; clipboard=undefined; previousZoom=undefined; metadata={};
+  setProjectName(defaultProjectName);
+  historyButtons();
+  render();
+  status('New session');
+}
+
+const ttsDialog = $('tts-dialog');
+const ttsText = $('tts-text');
+const ttsVoice = $('tts-voice');
+const ttsPace = $('tts-pace');
+const ttsPacePanel = $('tts-pace-panel');
+const ttsPaceToggle = $('tts-pace-toggle');
+function showTtsPace(show) {
+  ttsPacePanel.hidden=!show;
+  ttsPaceToggle.setAttribute('aria-expanded',String(show));
+}
+ttsPaceToggle.onclick=()=>showTtsPace(ttsPacePanel.hidden);
+const ttsPlayer = $('tts-player');
+ttsPlayer.preservesPitch=true;
+ttsPace.oninput=()=>{
+  const index=Number(ttsPace.value)+1;
+  const name=['Slower','Normal','Faster'][index];
+  $('tts-pace-value').textContent=name;
+  ttsPace.setAttribute('aria-valuetext',name);
+  ttsPlayer.playbackRate=[.95,1,1.05][index];
+};
+const ttsStatus = $('tts-status');
+const ttsGenerate = $('tts-generate');
+const ttsDownload = $('tts-download');
+let ttsWorker, speechBlob, speechUrl, speechFilename, speechRequest;
+function clearSpeech() {
+  ttsPlayer.pause();
+  ttsPlayer.removeAttribute('src');
+  ttsPlayer.load();
+  ttsPlayer.hidden=true;
+  showTtsPace(false);
+  ttsPaceToggle.disabled=true;
+  ttsPaceToggle.title='Generate speech to adjust pace';
+  if (speechUrl) URL.revokeObjectURL(speechUrl);
+  speechBlob=speechUrl=speechFilename=undefined;
+  ttsDownload.disabled=true;
+}
+ttsText.oninput=()=>{ $('tts-count').textContent=`${ttsText.value.length} / ${ttsText.maxLength}`; };
+$('tts-close').onclick=()=>ttsDialog.close();
+ttsDialog.addEventListener('close',()=>{
+  showTtsPace(false);
+  ttsPlayer.pause();
+  speechRequest?.abort();
+});
+ttsDownload.onclick=()=>{ if (speechBlob) download(speechBlob,speechFilename); };
+$('tts-form').onsubmit=async event=>{
+  event.preventDefault();
+  const value=ttsText.value.trim();
+  if (!value || speechRequest) return;
+  clearSpeech();
+  const request = speechRequest = new AbortController();
+  const voice = ttsVoice.value;
+  const name = ttsVoice.selectedOptions[0].text.split(' ')[0];
+  ttsGenerate.disabled=true;
+  ttsVoice.disabled=true;
+  ttsText.readOnly=true;
+  ttsStatus.textContent='Preparing the voice model…';
+  try {
+    ttsWorker ??= new Worker('tts-worker.js',{type:'module'});
+    const {samples,sampleRate} = await new Promise((resolve,reject)=>{
+      ttsWorker.onmessage=({data})=>{
+        if (data.status) ttsStatus.textContent=data.status;
+        else if (data.error) reject(Error(data.error));
+        else resolve(data);
+      };
+      ttsWorker.onerror=()=>reject(Error('Voice worker failed'));
+      request.signal.addEventListener('abort',()=>reject(Error('Cancelled')),{once:true});
+      ttsWorker.postMessage({text:value,voice});
+    });
+    const blob=await encodeMP3([samples],96,sampleRate);
+    if (request.signal.aborted) return;
+    const date=new Intl.DateTimeFormat('sv-SE').format(new Date());
+    speechFilename=`TTS_${name}_${date}.mp3`;
+    speechBlob=blob;
+    speechUrl=URL.createObjectURL(blob);
+    ttsPlayer.src=speechUrl;
+    ttsPlayer.hidden=false;
+    ttsPace.value=0;
+    ttsPace.oninput();
+    ttsPaceToggle.disabled=false;
+    ttsPaceToggle.title='Preview pace';
+    ttsDownload.disabled=false;
+    ttsStatus.textContent='Speech ready to play or download.';
+  } catch {
+    ttsWorker?.terminate();
+    ttsWorker=undefined;
+    if (!request.signal.aborted) ttsStatus.textContent='Speech could not be generated. Check that the voice model download is allowed on this network, then try again.';
+  } finally {
+    speechRequest=undefined;
+    ttsGenerate.disabled=false;
+    ttsVoice.disabled=false;
+    ttsText.readOnly=false;
+  }
+};
 async function openProject(file) {
   if (/\.aup3$/i.test(file.name)) {
     return details('Audacity project', 'Open this .aup3 file in Audacity and export the audio as WAV. You can then import the WAV into Waveform Studio.');
@@ -697,7 +811,7 @@ async function exportAudio() {
   if (hasRange()) scopes.push(['selection','Selected time range']);
   const result=await ask('Export audio',[
     ['name','File name',projectName === defaultProjectName ? selected()?.name.replace(/\.[^.]+$/,'') || defaultProjectName : fileStem(projectName)],
-    ['format','Format','wav',[['wav','WAV · 16-bit PCM'],['mp3','MP3']]],
+    ['format','Format','mp3',[['mp3','MP3'],['wav','WAV · 16-bit PCM']]],
     ['bitrate','MP3 quality','192',[['128','128 kbps'],['192','192 kbps'],['320','320 kbps']]],
     ['scope','Range','mix',scopes],
     ...metadataFields.map(([id,caption])=>[id,caption,metadata[id] ?? '',{optional:true,multiline:id==='COMM'}])
@@ -779,7 +893,7 @@ function paint() {
   for (const [id,n] of [['from',a],['to',b]]) if (document.activeElement!==$(id)) $(id).value=n.toFixed(3);
   const ruler=surface($('ruler'));
   ruler.ctx.clearRect(0,0,ruler.width,ruler.height);
-  grid(ruler.ctx,ruler.width,ruler.height,true);
+  if (tracks.length) grid(ruler.ctx,ruler.width,ruler.height,true);
   for (const [index,canvas] of [...$('tracks').querySelectorAll('canvas')].entries()) {
     const track=tracks[index];
     if (!track) continue;
@@ -991,6 +1105,8 @@ async function action(key) {
   switch (key) {
     case 'import': $('file').click();break;
     case 'openProject': $('projectFile').click();break;
+    case 'newProject': return newProject();
+    case 'tts': ttsDialog.showModal(); break;
     case 'saveProject': return saveProject();
     case 'demo': demo();break;
     case 'export': return exportAudio();
@@ -1060,6 +1176,7 @@ $('export').onclick=()=>run('export');
 $('projectFile').onchange=()=>{const file=$('projectFile').files[0];$('projectFile').value='';if(file)openProject(file);};
 $('file').onchange=()=>{const files=[...$('file').files];$('file').value='';importFiles(files);};
 $('ruler').onpointerdown=e=>{
+  if (!tracks.length) return;
   const fraction=(e.clientX-$('ruler').getBoundingClientRect().left)/$('ruler').clientWidth;
   stop();const t=origin+fraction*visible();setRange(t,t);
 };
@@ -1074,6 +1191,7 @@ for (const type of ['dragover','drop']) document.addEventListener(type,e=>{
   if (!e.dataTransfer.types.includes('Files')) return;
   e.preventDefault();document.body.classList.toggle('dragging',type==='dragover');
   if (type==='drop') {
+    if (newProjectDialog.open || ttsDialog.open) return;
     const files=[...e.dataTransfer.files];
     if(files.length===1 && /\.(waveproject|aup3)$/i.test(files[0].name)) openProject(files[0]);
     else importFiles(files);
@@ -1081,7 +1199,7 @@ for (const type of ['dragover','drop']) document.addEventListener(type,e=>{
 });
 document.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('dragging');});
 document.addEventListener('keydown',e=>{
-  if ($('dialog').open || recordingDialog.open || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  if ($('dialog').open || newProjectDialog.open || ttsDialog.open || recordingDialog.open || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
   const key=e.key.toLowerCase();
   const command=(e.ctrlKey||e.metaKey)?({z:e.shiftKey?'redo':'undo',y:'redo',a:'all',x:'cut',c:'copy',v:'paste',o:'import'})[key]:
     ({' ':'play',delete:'remove',backspace:'remove',escape:'none'})[key];

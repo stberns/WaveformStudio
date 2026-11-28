@@ -1,15 +1,14 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Waveform Studio</title><link rel="stylesheet" href="style.css"></head>
 <body><header><a class="brand" href="./"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>WAVEFORM <em>STUDIO</em></a><label class="project" for="project">SESSION <input id="project" type="text" value="Untitled Session" maxlength="120" aria-label="Session file name" title="Click to rename the session" spellcheck="false"></label><div class="header-actions">
-  <div class="music-sources" role="group" aria-label="Music sources">
+  <div class="music-sources" role="group" aria-label="Project and audio resources">
+    <button id="new-project" type="button" data-action="newProject">New</button>
     <a class="primary" href="https://pixabay.com/music/search/pixel/" target="_blank" rel="noopener noreferrer" aria-label="Pixabay pixel music (opens in a new tab)" title="Pixabay pixel music">
       Pixabay
     </a>
     <a class="primary" href="https://www.bensound.com/royalty-free-music" target="_blank" rel="noopener noreferrer" aria-label="Bensound royalty-free music (opens in a new tab)" title="Bensound royalty-free music">
       Bensound
     </a>
-    <a class="primary" href="https://luvvoice.com/" target="_blank" rel="noopener noreferrer" aria-label="LuV Voice (opens in a new tab)" title="LuV Voice">
-      LuV Voice
-    </a>
+    <button class="primary" type="button" data-action="tts">TTS</button>
   </div>
   <button id="theme" type="button" aria-label="Switch to light mode" title="Switch to light mode">☀</button><button id="export" class="primary">↓ &nbsp; Export audio</button></div></header>
 <nav aria-label="Editor menus" id="menus"></nav>
@@ -19,7 +18,7 @@
 <div class="tool-bank modes" id="modes" role="group" aria-label="Waveform tools"></div>
 <div class="tool-bank meters">
 <button class="meter" id="micMeter" data-action="monitor" title="Start or stop microphone monitoring"><b aria-hidden="true">♩</b><span class="meter-main"><span class="meter-scale">−54　　−42　　−30　　−18　　−6　　0</span><span class="meter-channel"><small>L</small><i></i></span><span class="meter-channel"><small>R</small><i></i></span></span><span class="meter-label">Start monitoring</span></button>
-<div class="meter" id="outMeter" aria-label="Playback level"><b aria-hidden="true">◖))</b><span class="meter-main"><span class="meter-scale">−54　　−42　　−30　　−18　　−6　　0</span><span class="meter-channel"><small>L</small><i></i></span><span class="meter-channel"><small>R</small><i></i></span></span></div>
+<div class="meter" id="outMeter" aria-label="Playback level"><svg class="meter-speaker" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg><span class="meter-main"><span class="meter-scale">−54　　−42　　−30　　−18　　−6　　0</span><span class="meter-channel"><small>L</small><i></i></span><span class="meter-channel"><small>R</small><i></i></span></span></div>
 </div>
 </div>
 <div class="console-row secondary">
@@ -53,5 +52,49 @@
     <button id="discardTake" type="button">Cancel</button>
     <button id="finishTake" class="primary" type="button" disabled>Start recording</button>
   </div>
+</dialog>
+<dialog id="new-project-dialog" aria-labelledby="new-project-title">
+  <form method="dialog">
+    <h2 id="new-project-title">Start a new session?</h2>
+    <p>Starting a new session will clear the current audio. Download the editable project first if you want to keep it.</p>
+    <div class="dialog-actions">
+      <button value="cancel" autofocus>Cancel</button>
+      <button value="discard">Discard</button>
+      <button class="primary" value="save">Save project</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="tts-dialog" aria-labelledby="tts-title">
+  <form id="tts-form">
+    <div class="tts-heading">
+      <h2 id="tts-title">Text to speech</h2>
+      <button id="tts-pace-toggle" type="button" aria-label="Preview pace" title="Generate speech to adjust pace" aria-controls="tts-pace-panel" aria-expanded="false" disabled>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 11v2m4-5v8m5-12v16m5-12v8m4-5v2"/></svg>
+      </button>
+    </div>
+    <div id="tts-pace-panel" hidden>
+      <label for="tts-pace">Preview pace <output id="tts-pace-value" for="tts-pace">Normal</output></label>
+      <input id="tts-pace" type="range" min="-1" max="1" step="1" value="0" aria-valuetext="Normal">
+      <div class="tts-pace-labels" aria-hidden="true"><span>Slower</span><span>Normal</span><span>Faster</span></div>
+    </div>
+    <label for="tts-text">Text to read aloud</label>
+    <textarea id="tts-text" rows="6" maxlength="1500" required placeholder="Type or paste your script"></textarea>
+    <small id="tts-count">0 / 1500</small>
+    <label for="tts-voice">English voice</label>
+    <select id="tts-voice">
+      <option value="bf_emma">Amelia (female)</option>
+      <option value="bf_isabella">Sophie (female)</option>
+      <option value="bm_daniel">Oliver (male)</option>
+      <option value="bm_lewis">Thomas (male)</option>
+      <option value="bm_george">Max (male)</option>
+    </select>
+    <p id="tts-status" role="status">The first generation downloads the voice model. Your text stays in this browser.</p>
+    <audio id="tts-player" controls hidden aria-label="Generated speech"></audio>
+    <div class="dialog-actions">
+      <button id="tts-close" type="button">Close</button>
+      <button id="tts-download" type="button" disabled>Download MP3</button>
+      <button id="tts-generate" class="primary">Generate</button>
+    </div>
+  </form>
 </dialog>
 <script type="module" src="app.js"></script></body></html>

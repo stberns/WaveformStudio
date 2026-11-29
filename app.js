@@ -54,7 +54,7 @@ const menus = {
   Edit: {undo:'Undo', redo:'Redo', cut:'Cut', copy:'Copy', paste:'Paste', remove:'Delete selection', trim:'Trim to selection', silence:'Silence', duplicate:'Duplicate selection', split:'Split to new track'},
   Select: {all:'Entire track', none:'Clear selection'},
   View: {in:'Zoom in', out:'Zoom out', zoomSelection:'Fit selection', fit:'Fit project', zoomToggle:'Toggle zoom'},
-  Transport: {play:'Play', pause:'Pause', stop:'Stop', start:'Skip to start', end:'Skip to end', record:'Record microphone', monitor:'Monitor microphone'},
+  Transport: {play:'Play', pause:'Pause', stop:'Stop', start:'Skip to start', end:'Skip to end', record:'Record microphone'},
   Tracks: {rename:'Rename track…', deleteTrack:'Remove track', record:'Record microphone'},
   Generate: {tone:'Tone…', noise:'White noise…', generateSilence:'Silence…'},
   Effect: Object.fromEntries(Object.entries(effects).map(([key, item]) => [key, item[0]])),
@@ -363,7 +363,7 @@ function finishRecording(take) {
   take.cleanup?.();
   if (recording !== take) return;
   recording = null;
-  if (!monitoring) releaseMic();
+  releaseMic();
   $('record').classList.remove('active');
   $('record').setAttribute('aria-pressed','false');
 }
@@ -402,7 +402,7 @@ async function prepareMic(deviceId = '') {
     if (recording !== request) return;
     const input = await microphone(deviceId);
     if (recording !== request) {
-      if (!recording && !monitoring) releaseMic();
+      if (!recording) releaseMic();
       return;
     }
     const devices = (await navigator.mediaDevices.enumerateDevices().catch(()=>[]))
@@ -509,7 +509,7 @@ function cancelTake() {
 }
 $('discardTake').onclick = cancelTake;
 recordingDialog.addEventListener('cancel',event=>{event.preventDefault();cancelTake();});
-let outputGain, outputMeters, mic, openingMic, monitoring=false;
+let outputGain, outputMeters, mic, openingMic;
 function meterNodes(ctx, source) {
   const split=ctx.createChannelSplitter(2);
   source.connect(split);
@@ -556,18 +556,6 @@ function releaseMic() {
   mic.stream.getTracks().forEach(track=>track.stop());
   mic.source.disconnect();mic.gain.disconnect();mic.silent.disconnect();mic=null;
 }
-async function monitor() {
-  if (monitoring) {
-    monitoring=false;
-    if (!recording) releaseMic();
-  } else {
-    await context().resume();
-    await microphone();
-    monitoring=true;
-  }
-  $('micMeter').setAttribute('aria-pressed',monitoring);
-  $('micMeter').querySelector('.meter-label').hidden=monitoring;
-}
 $('volume').oninput=()=>{if(outputGain) outputGain.gain.value=+$('volume').value/100;};
 $('micGain').oninput=()=>{if(mic) mic.gain.gain.value=+$('micGain').value/100;};
 $('speed').oninput=()=>{$('speedValue').textContent=(+$('speed').value).toFixed(2)+'×';};
@@ -584,7 +572,6 @@ function showLevels(id, meters) {
 }
 setInterval(()=>{
   showLevels('outMeter',playing?outputMeters:null);
-  showLevels('micMeter',monitoring||recording?mic?.meters:null);
   if (recordingDialog.open) {
     showLevels('recordLevels',recording?.input ? mic?.meters : null);
     if (recording?.recorder?.state === 'recording') $('recordClock').textContent=time((performance.now()-recording.startedAt)/1000);
@@ -684,6 +671,7 @@ ttsPace.oninput=()=>{
 const ttsStatus = $('tts-status');
 const ttsGenerate = $('tts-generate');
 const ttsDownload = $('tts-download');
+const ttsInsert = $('tts-insert');
 let ttsWorker, speech, speechUrl, speechRequest, speechExporting=false;
 function generatedSpeechMatches() {
   return speech?.text===ttsText.value.trim() && speech.voice===ttsVoice.value;
@@ -702,6 +690,8 @@ function clearSpeech() {
   if (speechUrl) URL.revokeObjectURL(speechUrl);
   speech=speechUrl=undefined;
   ttsDownload.disabled=true;
+  ttsInsert.hidden=true;
+  ttsInsert.disabled=true;
 }
 ttsText.oninput=()=>{
   $('tts-count').textContent=`${ttsText.value.length} / ${ttsText.maxLength}`;
@@ -715,29 +705,40 @@ ttsDialog.addEventListener('close',()=>{
   ttsPlayer.pause();
   speechRequest?.abort();
 });
-ttsDownload.onclick=async()=>{
+async function useGeneratedSpeech(insert) {
   if (!speech || speechExporting) return;
+  const clip=speech;
   const pace=Number(ttsPace.value)/100;
-  const {blob,samples,sampleRate,filename}=speech;
-  if (pace===1) {
-    download(blob,filename);
-    return;
-  }
   speechExporting=true;
-  ttsDownload.disabled=true;
+  ttsDownload.disabled=ttsInsert.disabled=true;
   updateGenerateButton();
-  ttsStatus.textContent='Preparing MP3 at the selected pace…';
+  ttsStatus.textContent=insert?'Adding speech to the editor…':'Preparing MP3…';
   try {
-    download(await encodeMP3([samples.slice()],96,sampleRate,pace),filename);
-    ttsStatus.textContent='MP3 ready at the selected pace.';
+    const blob=pace===1 ? clip.blob : await encodeMP3([clip.samples.slice()],96,clip.sampleRate,pace);
+    if (insert) {
+      const audioBuffer=await context().decodeAudioData(await blob.arrayBuffer());
+      if (!ttsDialog.open || speech!==clip) return;
+      checkpoint();
+      add(clip.filename.replace(/\.mp3$/i,''),[audioBuffer.getChannelData(0).slice()]);
+      render();
+      $('tracks').lastElementChild?.scrollIntoView({block:'nearest'});
+      ttsStatus.textContent='Speech ready to play or download.';
+      ttsDialog.close();
+      status('Added speech to the editor');
+    } else {
+      download(blob,clip.filename);
+      ttsStatus.textContent='MP3 ready at the selected pace.';
+    }
   } catch {
-    ttsStatus.textContent='Could not prepare the MP3. Try downloading again.';
+    ttsStatus.textContent=insert?'Could not add the speech. Try again.':'Could not prepare the MP3. Try downloading again.';
   } finally {
     speechExporting=false;
-    ttsDownload.disabled=!speech;
+    ttsDownload.disabled=ttsInsert.disabled=!speech;
     updateGenerateButton();
   }
-};
+}
+ttsDownload.onclick=()=>useGeneratedSpeech(false);
+ttsInsert.onclick=()=>useGeneratedSpeech(true);
 $('tts-form').onsubmit=async event=>{
   event.preventDefault();
   const value=ttsText.value.trim();
@@ -778,8 +779,13 @@ $('tts-form').onsubmit=async event=>{
     ttsPace.oninput();
     ttsPaceToggle.disabled=false;
     ttsPaceToggle.title='Preview pace';
-    ttsDownload.disabled=false;
-    ttsStatus.textContent='Speech ready to play or download.';
+    ttsDownload.disabled=ttsInsert.disabled=false;
+    ttsInsert.hidden=false;
+    ttsStatus.textContent='Speech ready to play, download or add to the editor.';
+    const clip=speech;
+    ttsPlayer.play().catch(()=>{
+      if (ttsDialog.open && speech===clip && !speechExporting) ttsStatus.textContent='Press Play to hear the generated speech.';
+    });
   } catch {
     ttsWorker?.terminate();
     ttsWorker=undefined;
@@ -1161,7 +1167,6 @@ async function action(key) {
     case 'play': return play();
     case 'pause': if(playing) return play(); break;
     case 'end': stop();setRange(duration(),duration());break;
-    case 'monitor': return monitor();
     case 'tone': case 'noise': case 'generateSilence': return generate(key);
     case 'analyze': return analysis();
     case 'help': return details('Toolbar and keyboard shortcuts','Space plays or pauses. Drag to select audio. Shift extends selection. Use the time shift tool to reposition a track. Click or drag either the top or bottom envelope to add or move gain points. Ctrl-click or ⌘-click removes a point. The draw tool edits samples. Zoom in before drawing. Ctrl or ⌘ with X, C, V, Z or A cuts, copies, pastes, undoes or selects the track.');
@@ -1275,3 +1280,19 @@ $('theme').onclick=()=>{
 };
 new ResizeObserver(paint).observe($('ruler'));
 render();
+
+const meterStrip = document.querySelector('.menu-strip');
+const mixer = document.querySelector('.mixer');
+const clock = $('clock');
+const meterLayout = new ResizeObserver(()=>{
+  const strip=meterStrip.getBoundingClientRect();
+  const start=mixer.getBoundingClientRect();
+  const end=clock.getBoundingClientRect();
+  const menu=$('menus').getBoundingClientRect();
+  const aligned=start.left>=menu.right+6 && end.right>start.left &&
+    end.top<start.bottom && end.bottom>start.top;
+  meterStrip.style.setProperty('--meter-width',aligned?`${end.right-start.left}px`:'');
+  const padding=parseFloat(getComputedStyle(meterStrip).paddingRight);
+  meterStrip.style.setProperty('--meter-end',aligned?`${Math.max(0,strip.right-padding-end.right)}px`:'');
+});
+for(const element of [meterStrip,mixer,clock,$('menus')]) meterLayout.observe(element);

@@ -11,17 +11,14 @@
     <button class="primary" type="button" data-action="tts">TTS</button>
   </div>
   <button id="theme" type="button" aria-label="Switch to light mode" title="Switch to light mode">☀</button><button id="export" class="primary">↓ &nbsp; Export audio</button></div></header>
+<div class="menu-strip">
 <nav aria-label="Editor menus" id="menus"></nav>
+<div class="meter" id="outMeter" aria-label="Playback level"><svg class="meter-speaker" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg><span class="meter-main"><span class="meter-scale"><span>−54</span><span>−42</span><span>−30</span><span>−18</span><span>−6</span><span>0</span></span><span class="meter-channel"><small>L</small><i></i></span><span class="meter-channel"><small>R</small><i></i></span></span></div>
+</div>
 <section class="toolbar console" aria-label="Audio tools">
-<div class="console-row">
+<div class="console-row secondary">
 <div class="tool-bank transport" id="transport" aria-label="Transport"></div>
 <div class="tool-bank modes" id="modes" role="group" aria-label="Waveform tools"></div>
-<div class="tool-bank meters">
-<button class="meter" id="micMeter" data-action="monitor" title="Start or stop microphone monitoring"><b aria-hidden="true">♩</b><span class="meter-main"><span class="meter-scale">−54　　−42　　−30　　−18　　−6　　0</span><span class="meter-channel"><small>L</small><i></i></span><span class="meter-channel"><small>R</small><i></i></span></span><span class="meter-label">Start monitoring</span></button>
-<div class="meter" id="outMeter" aria-label="Playback level"><svg class="meter-speaker" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg><span class="meter-main"><span class="meter-scale">−54　　−42　　−30　　−18　　−6　　0</span><span class="meter-channel"><small>L</small><i></i></span><span class="meter-channel"><small>R</small><i></i></span></span></div>
-</div>
-</div>
-<div class="console-row secondary">
 <div class="tool-bank" id="editTools" aria-label="Edit tools"></div>
 <div class="tool-bank" id="historyTools" aria-label="History"></div>
 <div class="tool-bank" id="zoomTools" aria-label="Zoom tools"></div>
@@ -95,6 +92,7 @@
     <p id="tts-status" role="status">The first generation downloads the voice model. Your text stays in this browser.</p>
     <audio id="tts-player" controls hidden aria-label="Generated speech"></audio>
     <div class="dialog-actions">
+      <button id="tts-insert" type="button" hidden disabled>Add to editor</button>
       <button id="tts-close" type="button">Close</button>
       <button id="tts-download" type="button" disabled>Download MP3</button>
       <button id="tts-generate" class="primary">Generate</button>

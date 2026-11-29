@@ -11,7 +11,7 @@ const effects = {
   echo: ['Echo', 'Delay (ms)', 180, 10, 2000], reverse: ['Reverse'], invert: ['Invert polarity'], gate: ['Noise gate', 'Threshold (dB)', -42, -90, -6], speedChange: ['Change speed and pitch', 'Speed multiplier', 1.25, .25, 4]
 };
 const toolbars={
-  transport:[['pause','Ⅱ','Pause'],['play','▶','Play'],['stop','■','Stop'],['start','|◀','Skip to start'],['end','▶|','Skip to end'],['record','●','Record microphone']],
+  transport:[['pause','','Pause'],['play','▶','Play'],['stop','■','Stop'],['start','|◀','Skip to start'],['end','▶|','Skip to end'],['record','●','Record microphone']],
   modes:[['select','Ⅰ','Selection tool'],['envelope','⋈','Envelope tool · add or drag gain points from either edge'],['draw','✎','Draw tool · edit samples'],['multi','✳','Multi-tool · select, Shift for envelope, Alt for move'],['zoom','⊕','Zoom tool · select an area'],['move','↔','Time shift tool · move track']],
   editTools:[['cut','✂','Cut'],['copy','▣','Copy'],['paste','▤','Paste'],['trim','⊣','Trim to selection'],['silence','◫','Silence selection']],
   historyTools:[['undo','↶','Undo'],['redo','↷','Redo']],
@@ -37,7 +37,9 @@ for (const [bank,tools] of Object.entries(toolbars)) {
     button.dataset.action=bank==='modes'?'mode-'+key:key;
     if (bank==='transport') button.id=key;
     if (bank==='modes') button.setAttribute('aria-pressed',String(key==='select'));
-    if (toolbarPaths[key]) {
+    if (key==='pause') {
+      button.innerHTML='<svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
+    } else if (toolbarPaths[key]) {
       button.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${toolbarPaths[key]}"/></svg>`;
     } else {
       button.textContent=icon;
@@ -926,7 +928,6 @@ function paint() {
   const at = playing ? playTime() : cursor;
   const [a,b] = bounds();
   $('clock').textContent=time(at);
-  for (const [id,n] of [['from',a],['to',b]]) if (document.activeElement!==$(id)) $(id).value=n.toFixed(3);
   const ruler=surface($('ruler'));
   ruler.ctx.clearRect(0,0,ruler.width,ruler.height);
   if (tracks.length) grid(ruler.ctx,ruler.width,ruler.height,true);
@@ -993,7 +994,18 @@ function historyButtons() {
   document.querySelectorAll('[data-action="undo"]').forEach(b=>{b.disabled=!undo.length;});
   document.querySelectorAll('[data-action="redo"]').forEach(b=>{b.disabled=!redo.length;});
 }
+const effectsToggle = $('effects-toggle');
+const effectsPanel = $('effects-panel');
+effectsToggle.onclick=()=>{
+  effectsPanel.hidden=!effectsPanel.hidden;
+  effectsToggle.setAttribute('aria-expanded',String(!effectsPanel.hidden));
+  effectsToggle.textContent=effectsPanel.hidden?'«':'»';
+  effectsToggle.title=effectsPanel.hidden?'Show effects':'Hide effects';
+  effectsToggle.setAttribute('aria-label',effectsToggle.title);
+};
+
 function render() {
+  $('tracks').style.setProperty('--visible-tracks',Math.max(1,Math.min(tracks.length,4)));
   $('empty').hidden=!!tracks.length;
   $('duration').textContent=time(duration());
   $('count').textContent=String(tracks.length).padStart(2,'0');
@@ -1216,7 +1228,6 @@ $('ruler').onpointerdown=e=>{
   const fraction=(e.clientX-$('ruler').getBoundingClientRect().left)/$('ruler').clientWidth;
   stop();const t=origin+fraction*visible();setRange(t,t);
 };
-for (const id of ['from','to']) $(id).onchange=()=>{stop();setRange(+$('from').value,+$('to').value);};
 document.querySelector('.workspace').addEventListener('wheel',e=>{
   if (zoom===1 || (!e.shiftKey && Math.abs(e.deltaX)<Math.abs(e.deltaY))) return;
   e.preventDefault();

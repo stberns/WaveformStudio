@@ -117,3 +117,33 @@ footer > :last-child{justify-self:end;white-space:nowrap}
 #tts-pace-toggle:not(:disabled):hover,#tts-pace-toggle[aria-expanded=true]{background:var(--bg);border-color:var(--border);color:var(--ink)}
 #tts-pace-panel:not([hidden]){padding:8px 10px;border:1px solid var(--border);border-radius:7px}
 #tts-pace-panel label{display:block;margin-bottom:6px}
+
+/* Fit the timeline into the remaining viewport below the toolbar. */
+body{height:100dvh}
+body > :is(header,nav,.toolbar,footer){flex-shrink:0}
+main.editor-layout{position:relative;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);min-height:160px;isolation:isolate}
+main.editor-layout:has(#effects-panel:not([hidden])){grid-template-columns:minmax(0,1fr) min(238px,65vw);grid-template-rows:auto}
+.editor-layout .workspace{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.editor-layout .ruler{flex:none}
+#tracks{flex:1;min-height:0;max-height:960px;overflow-y:auto;scrollbar-gutter:stable}
+#tracks:empty{display:none}
+#tracks .track{height:clamp(96px,calc(100% / var(--visible-tracks,1)),240px);min-height:0}
+#tracks .clip{height:100%;min-height:0}
+#tracks .track-controls{padding:5px 7px;overflow:auto}
+#tracks .track-buttons{margin:4px 0}
+#tracks .range{margin:2px 0}
+#tracks .range input{height:14px}
+.editor-layout:has(#tracks:not(:empty)) .ruler{overflow-y:auto;scrollbar-gutter:stable}
+#effects-panel{grid-column:2;grid-row:1;padding:12px 10px;border-top:0;border-left:1px solid var(--border)}
+#effects-panel[hidden]{display:none}
+#effects-panel #effects{grid-template-columns:minmax(0,1fr);gap:4px}
+#effects-panel #effects button{white-space:normal;padding:5px 8px}
+.import-actions{display:grid;justify-items:end;align-content:center;gap:2px;margin-left:auto;padding:3px 6px}
+.secondary .import-actions .import{margin:0}
+#effects-toggle{padding:0 8px;line-height:19px;font-size:18px;color:var(--muted);background:transparent}
+#pause .pause-icon{fill:currentColor;stroke:none}
+@media(max-width:600px){
+  main.editor-layout:has(#effects-panel:not([hidden])){grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(160px,1fr) auto}
+  #effects-panel{grid-column:1;grid-row:2;border-left:0;border-top:1px solid var(--border)}
+  #effects-panel #effects{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

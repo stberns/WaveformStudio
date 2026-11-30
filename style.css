@@ -160,3 +160,8 @@ main.editor-layout:has(#effects-panel:not([hidden])){grid-template-columns:minma
 .menu-strip #outMeter{flex:0 1 var(--meter-width,210px);max-width:100%;margin-right:var(--meter-end,0px)}
 #outMeter .meter-scale{display:flex;justify-content:space-between;padding-left:12px}
 #tts-insert:not([hidden]){margin-right:auto}
+
+#timeline-scroll{flex:none;overflow-x:scroll;overflow-y:hidden;margin-left:164px;min-height:15px;scrollbar-color:var(--lime) var(--panel)}
+#timeline-scroll > div{height:1px}
+#timeline-scroll[hidden]{display:none}
+@media(max-width:740px){#timeline-scroll{margin-left:109px}}

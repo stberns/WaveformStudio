@@ -50,7 +50,7 @@ for (const [bank,tools] of Object.entries(toolbars)) {
 }
 let mode='select', previousZoom;
 const menus = {
-  File: {openProject:'Open project…', saveProject:'Save project…', import:'Import audio…', demo:'Load demo', export:'Export audio…'},
+  File: {newProject:'New project…', openProject:'Open project…', saveProject:'Save project…', import:'Import audio…', demo:'Load demo', export:'Export audio…'},
   Edit: {undo:'Undo', redo:'Redo', cut:'Cut', copy:'Copy', paste:'Paste', remove:'Delete selection', trim:'Trim to selection', silence:'Silence', duplicate:'Duplicate selection', split:'Split to new track'},
   Select: {all:'Entire track', none:'Clear selection'},
   View: {in:'Zoom in', out:'Zoom out', zoomSelection:'Fit selection', fit:'Fit project', zoomToggle:'Toggle zoom'},
@@ -80,7 +80,8 @@ const time = seconds => {
   return `${String(Math.floor(ms/60000)).padStart(2,'0')}:${String(Math.floor(ms/1000)%60).padStart(2,'0')}.${String(ms%1000).padStart(3,'0')}`;
 };
 const visible = () => Math.max(1, duration() ? duration() * 1.06 : 30) / zoom;
-const clampOrigin = () => { origin = clamp(origin, 0, Math.max(0, duration() - visible() * .6)); };
+const maxOrigin = () => Math.max(0,duration()*1.06-visible());
+const clampOrigin = () => { origin = clamp(origin,0,maxOrigin()); };
 const defaultProjectName = 'Untitled Session';
 const projectInput = $('project');
 let projectName = defaultProjectName, metadata = {};
@@ -331,12 +332,15 @@ function stop() {
   if (!playing) return;
   for (const source of playing.sources) source.stop();
   playing=null;
-  $('play').textContent='▶'; $('play').setAttribute('aria-label','Play');
+}
+function togglePause() {
+  if (!playing) return play();
+  cursor=playTime();
+  stop();
+  paint();
 }
 async function play() {
-  if (playing) {
-    const current=playTime(); stop(); cursor=current; paint(); return;
-  }
+  if (playing) return;
   if (!tracks.length) return status('Import audio to start playback');
   const ctx=context(); await ctx.resume();
   if (playing) return;
@@ -346,14 +350,14 @@ async function play() {
   const speed=+$('speed').value;
   initOutput(ctx);
   playing={start,end,speed,when:ctx.currentTime,sources:schedule(ctx,outputGain,start,end,speed)};
-  $('play').textContent='Ⅱ'; $('play').setAttribute('aria-label','Pause');
-  requestAnimationFrame(tick);
+  const playback=playing;
+  requestAnimationFrame(()=>tick(playback));
 }
 const playTime=()=>Math.min(playing.end,playing.start+(audio.currentTime-playing.when)*playing.speed);
-function tick() {
-  if (!playing) return;
+function tick(playback) {
+  if (playing!==playback) return;
   if (playTime()>=playing.end) { cursor=hasRange()?bounds()[0]:0; stop(); paint(); return; }
-  paint(); requestAnimationFrame(tick);
+  paint(); requestAnimationFrame(()=>tick(playback));
 }
 const recordingDialog = $('recordDialog');
 function recordMessage(message) {
@@ -930,7 +934,22 @@ function envelopeRadius(gain) {
 function envelopeFromRadius(radius) {
   return clamp(radius<=unityRadius ? radius/unityRadius : 1+(radius-unityRadius)/(maxRadius-unityRadius),0,2);
 }
+function syncTimelineScroll() {
+  const scroll=$('timeline-scroll');
+  const limit=maxOrigin();
+  clampOrigin();
+  scroll.hidden=limit<=0;
+  if (scroll.hidden) return;
+  const width=scroll.clientWidth;
+  const contentWidth=Math.round(width*(1+limit/visible()));
+  const spacer=scroll.firstElementChild;
+  const size=`${contentWidth}px`;
+  if (spacer.style.width!==size) spacer.style.width=size;
+  const position=Math.round(origin/limit*(contentWidth-width));
+  if (Math.abs(scroll.scrollLeft-position)>=1) scroll.scrollLeft=position;
+}
 function paint() {
+  syncTimelineScroll();
   const at = playing ? playTime() : cursor;
   const [a,b] = bounds();
   $('clock').textContent=time(at);
@@ -1165,7 +1184,7 @@ async function action(key) {
     case 'demo': demo();break;
     case 'export': return exportAudio();
     case 'play': return play();
-    case 'pause': if(playing) return play(); break;
+    case 'pause': return togglePause();
     case 'end': stop();setRange(duration(),duration());break;
     case 'tone': case 'noise': case 'generateSilence': return generate(key);
     case 'analyze': return analysis();
@@ -1233,8 +1252,16 @@ $('ruler').onpointerdown=e=>{
   const fraction=(e.clientX-$('ruler').getBoundingClientRect().left)/$('ruler').clientWidth;
   stop();const t=origin+fraction*visible();setRange(t,t);
 };
+$('timeline-scroll').addEventListener('scroll',event=>{
+  const scroll=event.currentTarget;
+  const width=scroll.scrollWidth-scroll.clientWidth;
+  if (scroll.hidden || width<=0) return;
+  if (scroll.scrollLeft===Math.round(origin/maxOrigin()*width)) return;
+  origin=scroll.scrollLeft/width*maxOrigin();
+  paint();
+});
 document.querySelector('.workspace').addEventListener('wheel',e=>{
-  if (zoom===1 || (!e.shiftKey && Math.abs(e.deltaX)<Math.abs(e.deltaY))) return;
+  if (e.target.closest('#timeline-scroll') || maxOrigin()<=0 || (!e.shiftKey && Math.abs(e.deltaX)<Math.abs(e.deltaY))) return;
   e.preventDefault();
   origin+=(e.deltaX||e.deltaY)*visible()/$('ruler').clientWidth;
   clampOrigin();paint();
@@ -1254,7 +1281,7 @@ document.addEventListener('keydown',e=>{
   if ($('dialog').open || newProjectDialog.open || ttsDialog.open || recordingDialog.open || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
   const key=e.key.toLowerCase();
   const command=(e.ctrlKey||e.metaKey)?({z:e.shiftKey?'redo':'undo',y:'redo',a:'all',x:'cut',c:'copy',v:'paste',o:'import'})[key]:
-    ({' ':'play',delete:'remove',backspace:'remove',escape:'none'})[key];
+    ({' ':'pause',delete:'remove',backspace:'remove',escape:'none'})[key];
   if (!command || (key===' ' && /BUTTON|SUMMARY|A/.test(e.target.tagName))) return;
   e.preventDefault();run(command);
 });
